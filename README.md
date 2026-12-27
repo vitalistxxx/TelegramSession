@@ -18,13 +18,18 @@ on another installation when the account has no Local Passcode enabled.
 SHA-256 of `tg_copy.exe`:
 
 ```
-07EA5AF951D92CB7F1B26A954BDE183BB2285EE0B3A85A546E2E5D944433039D
+F8A20A02F470FE9D3561456173BE787DD6CA48CC7B22FA27577F78337C189A47
 ```
 
 ## How it works
 
-1. Builds the Store/MSIX Telegram session path under `%LOCALAPPDATA%`:
-   `Packages\TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm\LocalCache\Roaming\Telegram Desktop UWP\tdata`
+1. Finds the Telegram Desktop `tdata` folder automatically (or uses a path you pass as the first argument):
+   - **Microsoft Store / MSIX build:**
+     `%LOCALAPPDATA%\Packages\TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm\LocalCache\Roaming\Telegram Desktop UWP\tdata`
+   - **Classic installer from telegram.org:**
+     `%APPDATA%\Telegram Desktop\tdata`
+   - **Portable build:** `tdata` next to a running `Telegram.exe`
+   - **Explicit path:** `tg_copy.exe "D:\path\to\tdata"` (or the folder containing it)
 2. Copies all files to `%TEMP%\opencode\tg_session_copy`
    (or `...\tg_session_copy_raw` in `/raw` mode).
 3. Computes SHA-256 for every source and copied file and compares them.
@@ -36,6 +41,11 @@ SHA-256 of `tg_copy.exe`:
 A Telegram Desktop session is mainly `key_datas`, `settingss` and the
 16-hex-character account folders/files inside `tdata`. Copying the folder preserves the authentication key; the copied
 folder can be used with `Telegram.exe -workdir <folder>`.
+
+> **Telegram Web is not supported:** web sessions live in the browser's
+> IndexedDB/localStorage, not in a `tdata` folder, so there is nothing this
+> tool can copy for `web.telegram.org`. Only Telegram Desktop installations
+> (Store/MSIX, classic or portable) are covered.
 
 If **Local Passcode** is set on the account, the copied `tdata` remains
 encrypted/protected by that passcode. The real `tdata` must never be modified,

