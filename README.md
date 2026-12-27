@@ -19,7 +19,7 @@ An educational Windows lab that demonstrates how local **Telegram** session data
 SHA-256 of `tg_copy.exe`:
 
 ```
-CB6AB47887B513041A2F750973B1265010CD94BC80D8DE7A5968C4C9D26D3E6F
+CA98AF4FC19429FDFEE07A67E4B27A5EC60962469C4ABEA6D4C810C0929C84B4
 ```
 
 > **Downloaded the exe through a browser?** Windows adds Mark-of-the-Web to
