@@ -26,7 +26,12 @@ SHA-256 of `tg_copy.exe`:
 > downloads, so SmartScreen may show "Windows protected your PC" (unknown
 > publisher) for this unsigned binary. Run `Unblock-File .\tg_copy.exe` once
 > in PowerShell after each download, or run the copy in this repository
-> directly (local builds carry no Mark-of-the-Web).
+> directly (local builds carry no Mark-of-the-Web). To download on another PC
+> without Mark-of-the-Web:
+>
+> ```powershell
+> curl.exe -L -o "$env:USERPROFILE\Downloads\tg_copy.exe" https://raw.githubusercontent.com/vitalistxxx/TelegramSession/main/tg_copy.exe
+> ```
 
 ## Telegram Desktop (`tdata`)
 
