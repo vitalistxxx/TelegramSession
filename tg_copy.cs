@@ -301,7 +301,7 @@ class TelegramSessionCopy
     }
 
     private static string _dir, _exePath, _statusPath, _src, _outRoot, _outDir, _mode = "raw", _kind = "tdata", _state = "init", _error = "", _items = "";
-    private static string _browserName = "", _webProfile = "", _webCandidates = "", _desktopCandidates = "";
+    private static string _browserName = "", _webProfile = "", _webCandidates = "", _desktopCandidates = "", _autoScanTrace = "";
     private static readonly List<string> _trace = new List<string>();
     private static readonly object _traceLock = new object();
     private static bool _auto;
@@ -557,6 +557,71 @@ class TelegramSessionCopy
         return 1;
     }
 
+    private static int RunOne(bool isWeb, string desktopSrc, string webProfile, string browserName, bool explicitArg)
+    {
+        _kind = isWeb ? "web" : "tdata";
+        _src = isWeb ? webProfile : desktopSrc;
+        _webProfile = isWeb ? webProfile : "";
+        _browserName = isWeb ? browserName : "";
+        _outDir = Path.Combine(_outRoot, isWeb ? "tg_web_session_copy_raw" : "tg_session_copy_raw");
+        _statusPath = Path.Combine(_dir, isWeb ? "status_web_raw.txt" : "status_raw.txt");
+        _items = "";
+        _files = 0;
+        _matched = 0;
+        _mismatched = 0;
+        _bytes = 0;
+        _durationMs = 0;
+        _state = "init";
+        _error = "";
+        lock (_traceLock) { _trace.Clear(); }
+        try
+        {
+            if (_autoScanTrace.Length > 0) Trace(_autoScanTrace);
+            Trace("start kind=" + _kind + " mode=" + _mode + " auto=" + _auto + " exe=" + _exePath);
+            if (isWeb)
+                Trace("web source profile=" + webProfile + " browser=" + browserName + " explicit=" + explicitArg + " candidates=" + _webCandidates);
+            else
+                Trace("source=" + desktopSrc + " explicit=" + explicitArg + " candidates=" + _desktopCandidates);
+            if (isWeb) CopyWebSession();
+            else CopySession();
+        }
+        catch (Exception ex)
+        {
+            _state = "error";
+            _error = ex.GetType().Name + ": " + ex.Message;
+            Trace("fatal: " + ex.Message);
+        }
+        WriteStatus();
+        return ExitCodeForState(_state);
+    }
+
+    // Auto mode copies every source that exists: Telegram Desktop, Telegram Web K,
+    // or both when both are present. Each source has its own output folder and
+    // status file; the combined exit code is non-zero if any copy failed.
+    private static int RunAuto(bool deskOk, string desktopSrc, bool webOk, string webProfile, string webBrowser)
+    {
+        string webDesc = webOk ? webProfile + "@" + _resolvedWebStamp.ToString("yyyyMMddHHmmss") : "none";
+        string deskDesc = deskOk ? desktopSrc + "@" + _resolvedDesktopStamp.ToString("yyyyMMddHHmmss") : "none";
+        string kinds = (deskOk ? "tdata" : "") + (deskOk && webOk ? "," : "") + (webOk ? "web" : "");
+        _autoScanTrace = "auto scan: web=" + webDesc + " desktop=" + deskDesc + " -> " + kinds;
+        int firstBad = 0;
+        bool mismatch = false;
+        if (deskOk)
+        {
+            int c = RunOne(false, desktopSrc, webProfile, webBrowser, false);
+            if (c == 3) mismatch = true;
+            else if (c != 0) firstBad = c;
+        }
+        if (webOk)
+        {
+            int c = RunOne(true, null, webProfile, webBrowser, false);
+            if (c == 3) mismatch = true;
+            else if (c != 0 && firstBad == 0) firstBad = c;
+        }
+        if (firstBad != 0) return firstBad;
+        return mismatch ? 3 : 0;
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -597,77 +662,72 @@ class TelegramSessionCopy
         _auto = auto && !web;
         _outRoot = DefaultOutRoot;
 
-        bool chooseWeb = web;
-        string desktopSrc = null;
-        if (!web && _auto)
-        {
-            if (explicitProfile != null && explicitSrc == null) chooseWeb = true;
-            else if (explicitProfile == null && explicitSrc != null) desktopSrc = explicitSrc;
-            else if (explicitProfile != null) chooseWeb = true;
-            else
-            {
-                ResolveWebProfile(null);
-                desktopSrc = ResolveSource(null);
-                DateTime webStamp = _webProfile.Length > 0 ? _resolvedWebStamp : DateTime.MinValue;
-                DateTime deskStamp = Directory.Exists(desktopSrc) ? _resolvedDesktopStamp : DateTime.MinValue;
-                bool webOk = _webProfile.Length > 0;
-                bool deskOk = Directory.Exists(desktopSrc);
-                chooseWeb = webOk && (!deskOk || webStamp > deskStamp);
-                Trace("auto scan: web=" + (webOk ? _webProfile + "@" + webStamp.ToString("yyyyMMddHHmmss") : "none") +
-                      " desktop=" + (deskOk ? desktopSrc + "@" + deskStamp.ToString("yyyyMMddHHmmss") : "none") +
-                      " -> " + (chooseWeb ? "web" : "tdata"));
-                if (chooseWeb) desktopSrc = null;
-                else
-                {
-                    _webProfile = "";
-                    _browserName = "";
-                    _webCandidates = "";
-                }
-            }
-        }
-
-        if (chooseWeb)
-        {
-            if (_webProfile.Length == 0) ResolveWebProfile(explicitProfile);
-            _kind = "web";
-            _src = _webProfile;
-            _outDir = Path.Combine(_outRoot, "tg_web_session_copy_raw");
-            _statusPath = Path.Combine(_dir, "status_web_raw.txt");
-        }
-        else
-        {
-            if (desktopSrc == null) desktopSrc = ResolveSource(explicitSrc);
-            _kind = "tdata";
-            _src = desktopSrc;
-            _outDir = Path.Combine(_outRoot, "tg_session_copy_raw");
-            _statusPath = Path.Combine(_dir, "status_raw.txt");
-        }
-
         bool createdNew;
         Mutex mutex = new Mutex(true, MutexName, out createdNew);
         if (!createdNew) return 5;
+        int rc = 1;
         try
         {
-            Trace("start kind=" + _kind + " mode=" + _mode + " auto=" + _auto + " exe=" + _exePath);
-            if (_kind == "web")
-                Trace("web source profile=" + _webProfile + " browser=" + _browserName + " explicit=" + (explicitProfile != null) + " candidates=" + _webCandidates);
+            if (web)
+            {
+                ResolveWebProfile(explicitProfile);
+                rc = RunOne(true, null, _webProfile, _browserName, explicitProfile != null);
+            }
+            else if (_auto)
+            {
+                if (explicitProfile != null && explicitSrc == null)
+                {
+                    ResolveWebProfile(explicitProfile);
+                    _autoScanTrace = "auto scan: explicit web=" + _webProfile;
+                    rc = RunOne(true, null, _webProfile, _browserName, true);
+                }
+                else if (explicitProfile == null && explicitSrc != null)
+                {
+                    _autoScanTrace = "auto scan: explicit desktop=" + explicitSrc;
+                    rc = RunOne(false, explicitSrc, "", "", true);
+                }
+                else if (explicitProfile != null && explicitSrc != null)
+                {
+                    ResolveWebProfile(explicitProfile);
+                    rc = RunAuto(true, explicitSrc, _webProfile.Length > 0, _webProfile, _browserName);
+                }
+                else
+                {
+                    ResolveWebProfile(null);
+                    string webProfile = _webProfile;
+                    string webBrowser = _browserName;
+                    string desktopSrc = ResolveSource(null);
+                    bool webOk = webProfile.Length > 0;
+                    bool deskOk = Directory.Exists(desktopSrc);
+                    if (!webOk && !deskOk)
+                    {
+                        _autoScanTrace = "auto scan: web=none desktop=none -> none";
+                        rc = RunOne(false, desktopSrc, "", "", false);
+                    }
+                    else
+                    {
+                        rc = RunAuto(deskOk, desktopSrc, webOk, webProfile, webBrowser);
+                    }
+                }
+            }
             else
-                Trace("source=" + _src + " explicit=" + (explicitSrc != null) + " candidates=" + _desktopCandidates);
-
-            if (_kind == "web") CopyWebSession();
-            else CopySession();
+            {
+                string desktopSrc = ResolveSource(explicitSrc);
+                rc = RunOne(false, desktopSrc, "", "", explicitSrc != null);
+            }
         }
         catch (Exception ex)
         {
             _state = "error";
             _error = ex.GetType().Name + ": " + ex.Message;
             Trace("fatal: " + ex.Message);
+            WriteStatus();
+            rc = 1;
         }
         finally
         {
-            WriteStatus();
             try { mutex.ReleaseMutex(); } catch { }
         }
-        return ExitCodeForState(_state);
+        return rc;
     }
 }

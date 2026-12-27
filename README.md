@@ -19,7 +19,7 @@ An educational Windows lab that demonstrates how local **Telegram** session data
 SHA-256 of `tg_copy.exe`:
 
 ```
-CA98AF4FC19429FDFEE07A67E4B27A5EC60962469C4ABEA6D4C810C0929C84B4
+463E1EBF1DE00CDC65CB1D6A3746B594E18368AA6B9DB1B4E10DD7EC583B45D7
 ```
 
 > **Downloaded the exe through a browser?** Windows adds Mark-of-the-Web to
@@ -96,10 +96,11 @@ data. The chosen profile and all candidates are listed in the status file.
 Any other Chromium profile (including a custom `--user-data-dir`) can be
 passed explicitly as shown above.
 
-`/auto` (and the no-argument double-click) checks both Telegram Desktop and
-Telegram Web K and copies whichever source was used most recently; if only
-one exists it is used. Passing a `tdata` folder or browser profile as a
-positional argument selects that source instead.
+`/auto` (and the no-argument double-click) scans both Telegram Desktop and
+Telegram Web K and copies every source that exists: both when both are
+present, or just the one that is available. Each source goes to its own
+output folder and writes its own status file. Passing a `tdata` folder or
+browser profile as a positional argument selects that source instead.
 
 It copies the following into `%TEMP%\opencode\tg_web_session_copy_raw`,
 laid out as a standalone Chromium user-data folder:
@@ -148,19 +149,20 @@ does not interact with Defender or any other security product.
 
 | Invocation | Behavior | Status file |
 |---|---|---|
-| Double-click (no args) | Runs auto mode plain copy (most recently used of Telegram Desktop and Telegram Web K). | `status_raw.txt` or `status_web_raw.txt` |
-| `/auto` | Auto mode plain copy. | `status_raw.txt` or `status_web_raw.txt` |
+| Double-click (no args) | Runs auto mode: plain copy of every available source (Telegram Desktop and Telegram Web K, both when both exist). | `status_raw.txt` and/or `status_web_raw.txt` |
+| `/auto` | Same as double-click. | `status_raw.txt` and/or `status_web_raw.txt` |
 | `/raw` | Telegram Desktop plain copy. | `status_raw.txt` |
 | `/web` | Telegram Web K plain copy. | `status_web_raw.txt` |
 
 Flags can be combined in any order; `/raw` is the default and only kept for
 compatibility. A `tdata` or browser profile path can be added as a positional
-argument; in auto mode it forces that source. Auto mode compares the newest
-file timestamp of the Desktop `tdata` candidates with the newest file
-timestamp of the Web K candidates. If no source is found the run ends with
-state `src_missing` and exit code `2`. The decision is visible in the status
-file as `auto: True`, `desktop_candidates`, `web_candidates` and an
-`auto scan:` trace line.
+argument; in auto mode it forces that source. Auto mode copies Telegram
+Desktop and Telegram Web K independently (desktop to `tg_session_copy_raw` /
+`status_raw.txt`, Web K to `tg_web_session_copy_raw` / `status_web_raw.txt`).
+The newest timestamps of both kinds are still recorded in the status file as
+`auto: True`, `desktop_candidates`, `web_candidates` and an `auto scan:` trace
+line (for example `-> tdata,web`). If no source is found the run ends with
+state `src_missing` and exit code `2`.
 
 Status reports include `kind` (`tdata` or `web`), `state`, `src`, `out`,
 `files_copied`, `files_hash_matched`, `files_hash_mismatched` and
@@ -184,10 +186,11 @@ that folder is read-only, it falls back to `%TEMP%\opencode\<status file>`.
   `LOCK` files are skipped.
 - **Automatic mode:** with no arguments (double-click) or with `/auto`, the
   tool scans every supported Telegram Desktop and Web K location and copies
-  the most recently used source without any flags. It does a plain copy: no
-  dialogs, no telemetry queries and no elevation. Auto mode uses a shallow
-  timestamp scan of `tdata` (top-level files and folder timestamps) so
-  detection stays fast even when the account cache is large.
+  all sources it finds (both Desktop and Web K when both exist), with no flags
+  and no dialogs. It does a plain copy: no telemetry queries and no elevation.
+  Source timestamps are taken from a shallow scan of `tdata` (top-level files
+  and folder timestamps) and from the Web K profile folders, so detection
+  stays fast even when the account cache is large.
 - **No elevation, no security-product interaction:** the prebuilt
   `tg_copy.exe` uses an `asInvoker` manifest and runs as a normal user with no
   UAC prompt. It contains no Defender, WMI, registry, event-log or `wevtutil`
@@ -213,20 +216,26 @@ that folder is read-only, it falls back to `%TEMP%\opencode\<status file>`.
 
 | Code | `state` | Meaning |
 |---|---|---|
-| `0` | `copied` | Copy finished and every file hash matched. |
-| `1` | `error`, `copy_error`, other | Copy failed. |
+| `0` | `copied` | Every selected source was copied and every file hash matched. |
+| `1` | `error`, `copy_error`, other | At least one copy failed. |
 | `2` | `src_missing`, `web_src_missing` | No desktop `tdata` or matching browser profile was found. |
-| `3` | `copied_with_mismatch` | Copy finished but at least one SHA-256 mismatch was detected. |
+| `3` | `copied_with_mismatch` | At least one copy finished but a SHA-256 mismatch was detected. |
 | `5` | (no status written) | Another instance already holds the global mutex. |
+
+In auto mode the code is combined across sources: it is `0` only when every
+found source copied with matching hashes, and reports the first failure or a
+mismatch otherwise.
 
 ## Testing on another Windows device
 
 1. Use a test Telegram account on a device you own. For Web K, sign in at
    `https://web.telegram.org/k/` in Chrome/Edge. For Desktop, sign in to
    Telegram Desktop.
-2. Auto: run `tg_copy.exe /auto`. Confirm exit code `0`, `auto: True`,
-   `mode: raw`, the expected `kind` and `files_hash_mismatched: 0` in
-   `status_raw.txt` / `status_web_raw.txt`.
+2. Auto: run `tg_copy.exe /auto` (or just double-click the exe). For each
+   source that exists (Desktop and/or Web K), confirm exit code `0`,
+   `auto: True`, `mode: raw`, the expected `kind` and
+   `files_hash_mismatched: 0` in `status_raw.txt` / `status_web_raw.txt`.
+   When both exist, both output folders and both status files are produced.
 3. Web K: run `tg_copy.exe /web`, confirm exit code `0` and
    `status_web_raw.txt` with `files_hash_mismatched: 0`, then open the copy
    with a separate profile:
