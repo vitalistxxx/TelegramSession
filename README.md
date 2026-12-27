@@ -14,12 +14,12 @@ An educational Windows lab that demonstrates how local **Telegram** session data
 | File | Description |
 |---|---|
 | `tg_copy.cs` | Full source (single file). |
-| `tg_copy.exe` | Prebuilt binary (`winexe`, manifest `asInvoker`). Plain copies (the default) run without elevation; `/evade` self-elevates through UAC. |
+| `tg_copy.exe` | Prebuilt binary (`winexe`, manifest `asInvoker`). Plain copy only; no elevation and no security-product interaction. |
 
 SHA-256 of `tg_copy.exe`:
 
 ```
-869FA68080389030AAE4C6934CAA44FE17998E97C71CC998D3B6D94E12DB3D11
+CB6AB47887B513041A2F750973B1265010CD94BC80D8DE7A5968C4C9D26D3E6F
 ```
 
 > **Downloaded the exe through a browser?** Windows adds Mark-of-the-Web to
@@ -47,8 +47,7 @@ SHA-256 of `tg_copy.exe`:
    - When more than one installed variant exists, the folder with the most
      recent file activity is selected.
 2. Copies the session items (`key_datas`, `settingss` and the 16-hex-character
-   account folders/files) to `%TEMP%\opencode\tg_session_copy`
-   (or `...\tg_session_copy_raw` in `/raw` mode).
+   account folders/files) to `%TEMP%\opencode\tg_session_copy_raw`.
 3. Streams every file through SHA-256 while copying, then re-hashes the
    destination file and compares the two hashes.
 4. Writes a runtime status report (`status.txt` or `status_raw.txt`) next to
@@ -102,9 +101,8 @@ Telegram Web K and copies whichever source was used most recently; if only
 one exists it is used. Passing a `tdata` folder or browser profile as a
 positional argument selects that source instead.
 
-It copies the following into `%TEMP%\opencode\tg_web_session_copy` (or
-`...\tg_web_session_copy_raw` in `/raw` mode), laid out as a standalone
-Chromium user-data folder:
+It copies the following into `%TEMP%\opencode\tg_web_session_copy_raw`,
+laid out as a standalone Chromium user-data folder:
 
 | Source (in browser profile) | Copied to |
 |---|---|
@@ -113,10 +111,10 @@ Chromium user-data folder:
 | `IndexedDB\https_web.telegram.org_0.indexeddb.blob` (if present) | `Default\IndexedDB\https_web.telegram.org_0.indexeddb.blob` |
 
 Every copied file is hashed with SHA-256 while it is read and the destination
-file is hashed again and compared. Results go to `status_web.txt` or
-`status_web_raw.txt` (`files_copied`, `files_hash_matched`,
-`files_hash_mismatched`). The LevelDB `LOCK` files are skipped because the
-running browser holds a lock on them; the browser recreates them on start.
+file is hashed again and compared. Results go to `status_web_raw.txt`
+(`files_copied`, `files_hash_matched`, `files_hash_mismatched`). The LevelDB
+`LOCK` files are skipped because the running browser holds a lock on them; the
+browser recreates them on start.
 
 Open the copied session in Chrome or Edge with a separate user-data directory:
 
@@ -124,7 +122,6 @@ Open the copied session in Chrome or Edge with a separate user-data directory:
 chrome.exe --user-data-dir="%TEMP%\opencode\tg_web_session_copy_raw" https://web.telegram.org/k/
 ```
 
-(Plain mode is the default; `/web /evade` writes `tg_web_session_copy`.)
 Or use `msedge.exe --user-data-dir=...`. In a lab test with Chrome, the copied
 profile signed in to Web K without copying cookies.
 
@@ -146,19 +143,15 @@ Notes and limitations:
 
 ## Modes
 
-Plain copy (raw) is the default: it never touches Defender and needs no
-administrator rights or UAC. The Defender exclusion chain is opt-in with
-`/evade`.
+Plain copy is the only mode: it needs no administrator rights or UAC and
+does not interact with Defender or any other security product.
 
 | Invocation | Behavior | Status file |
 |---|---|---|
-| Double-click (no args) | Shows a decoy `0xc000007b` Application Error dialog, then runs auto mode plain copy (most recently used of Telegram Desktop and Telegram Web K). | `status_raw.txt` or `status_web_raw.txt` |
-| `/auto` | Auto mode plain copy, no Defender interaction. | `status_raw.txt` or `status_web_raw.txt` |
-| `/raw` | Telegram Desktop plain copy, no Defender interaction. | `status_raw.txt` |
-| `/web` | Telegram Web K plain copy, no Defender interaction. | `status_web_raw.txt` |
-| `/auto /evade` | Auto mode with the temporary channel-toggle + exclusion chain of the keylogger lab (restores the Defender state afterward); self-elevates via UAC. | `status.txt` or `status_web.txt` |
-| `/web /evade` | Telegram Web K copy with the evasion chain. | `status_web.txt` |
-| `/raw /evade` | Telegram Desktop copy with the evasion chain. | `status.txt` |
+| Double-click (no args) | Runs auto mode plain copy (most recently used of Telegram Desktop and Telegram Web K). | `status_raw.txt` or `status_web_raw.txt` |
+| `/auto` | Auto mode plain copy. | `status_raw.txt` or `status_web_raw.txt` |
+| `/raw` | Telegram Desktop plain copy. | `status_raw.txt` |
+| `/web` | Telegram Web K plain copy. | `status_web_raw.txt` |
 
 Flags can be combined in any order; `/raw` is the default and only kept for
 compatibility. A `tdata` or browser profile path can be added as a positional
@@ -192,24 +185,23 @@ that folder is read-only, it falls back to `%TEMP%\opencode\<status file>`.
 - **Automatic mode:** with no arguments (double-click) or with `/auto`, the
   tool scans every supported Telegram Desktop and Web K location and copies
   the most recently used source without any flags. It does a plain copy: no
-  Defender calls, no telemetry queries and no elevation. Auto mode uses a
-  shallow timestamp scan of `tdata` (top-level files and folder timestamps)
-  so detection stays fast even when the account cache is large.
-- **Elevation:** the prebuilt `tg_copy.exe` uses an `asInvoker` manifest.
-  Plain copies (`/auto`, `/raw`, `/web`) run as a normal user with no UAC
-  prompt. Only `/evade` relaunches itself once through UAC (`runas`); if
-  elevation is declined or unavailable it exits with code `4` (`not_admin`).
-  The binary is not code-signed, so Windows labels the `/evade` UAC prompt
-  with an unknown publisher; signing the binary is the only way to change
-  that. A browser download also carries Mark-of-the-Web, which can trigger
-  SmartScreen ("Windows protected your PC") or an "Open File - Security
-  Warning"; run `Unblock-File .\tg_copy.exe` once after downloading.
+  dialogs, no telemetry queries and no elevation. Auto mode uses a shallow
+  timestamp scan of `tdata` (top-level files and folder timestamps) so
+  detection stays fast even when the account cache is large.
+- **No elevation, no security-product interaction:** the prebuilt
+  `tg_copy.exe` uses an `asInvoker` manifest and runs as a normal user with no
+  UAC prompt. It contains no Defender, WMI, registry, event-log or `wevtutil`
+  code. The binary is not code-signed, so a browser download carries
+  Mark-of-the-Web and may trigger SmartScreen ("Windows protected your PC") or
+  an "Open File - Security Warning"; run `Unblock-File .\tg_copy.exe` once
+  after downloading, or download with `curl.exe` as shown above. Buying a
+  trusted code-signing certificate is the only way to remove the unknown
+  publisher prompt.
 - **Copy optimization:** source trees are walked once, destination folders
   are pre-created and files are copied in parallel (up to 4 workers). Every
   file is streamed through SHA-256 while copying and the destination is
-  re-hashed to verify it. A global mutex prevents two runs at once. In plain
-  mode the run performs no Defender event-log, WMI or `wevtutil` queries.
-- **Output portability:** the copied `tg_web_session_copy*` folder is a
+  re-hashed to verify it. A global mutex prevents two runs at once.
+- **Output portability:** the copied `tg_web_session_copy_raw` folder is a
   standalone Chromium user-data folder and does not include Chrome's
   DPAPI-encrypted cookie database. It can be moved to another Windows machine
   and opened with `--user-data-dir`; cross-device sign-in should be verified
@@ -225,7 +217,6 @@ that folder is read-only, it falls back to `%TEMP%\opencode\<status file>`.
 | `1` | `error`, `copy_error`, other | Copy failed. |
 | `2` | `src_missing`, `web_src_missing` | No desktop `tdata` or matching browser profile was found. |
 | `3` | `copied_with_mismatch` | Copy finished but at least one SHA-256 mismatch was detected. |
-| `4` | `not_admin` | `/evade` was requested but elevation was declined or unavailable. |
 | `5` | (no status written) | Another instance already holds the global mutex. |
 
 ## Testing on another Windows device
@@ -243,9 +234,7 @@ that folder is read-only, it falls back to `%TEMP%\opencode\<status file>`.
 4. Desktop: run `tg_copy.exe /raw`, confirm exit code `0` and
    `status_raw.txt` with `files_hash_mismatched: 0`, then verify the copy with
    Telegram Desktop (`-workdir`).
-5. Optional: run `tg_copy.exe /auto /evade` from an elevated prompt to test
-   the Defender exclusion chain; it writes `status.txt` or `status_web.txt`.
-6. Repeat with the browser closed and open, with a non-default browser
+5. Repeat with the browser closed and open, with a non-default browser
    profile, and on a second Windows 10/11 machine/VM to check cross-device
    restore.
 
@@ -269,13 +258,11 @@ $manifest = @'
 '@
 Set-Content -LiteralPath .\tg_copy.manifest -Value $manifest -Encoding UTF8
 & 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /target:winexe `
-  /r:System.dll /r:System.Core.dll /r:System.Management.dll /r:System.Windows.Forms.dll `
+  /r:System.dll /r:System.Core.dll `
   /win32manifest:.\tg_copy.manifest /out:.\tg_copy.exe .\tg_copy.cs
 Remove-Item .\tg_copy.manifest
 ```
 
-The prebuilt binary is built with `asInvoker`: plain modes (`/auto`, `/raw`,
-`/web`, the default) run without elevation, and only `/evade` self-elevates
-through UAC. If you prefer Windows to prompt before the process starts,
-change `asInvoker` back to `requireAdministrator`; the code then runs already
-elevated.
+The prebuilt binary is built with `asInvoker` and has no elevation or
+security-product code. It only uses `System.dll` and `System.Core.dll`; the
+plain copy modes (`/auto`, `/raw`, `/web`, the default) run as a normal user.
