@@ -22,6 +22,12 @@ SHA-256 of `tg_copy.exe`:
 869FA68080389030AAE4C6934CAA44FE17998E97C71CC998D3B6D94E12DB3D11
 ```
 
+> **Downloaded the exe through a browser?** Windows adds Mark-of-the-Web to
+> downloads, so SmartScreen may show "Windows protected your PC" (unknown
+> publisher) for this unsigned binary. Run `Unblock-File .\tg_copy.exe` once
+> in PowerShell after each download, or run the copy in this repository
+> directly (local builds carry no Mark-of-the-Web).
+
 ## Telegram Desktop (`tdata`)
 
 1. Finds the Telegram Desktop `tdata` folder automatically (or uses a path you pass as an argument):
@@ -190,8 +196,9 @@ that folder is read-only, it falls back to `%TEMP%\opencode\<status file>`.
   elevation is declined or unavailable it exits with code `4` (`not_admin`).
   The binary is not code-signed, so Windows labels the `/evade` UAC prompt
   with an unknown publisher; signing the binary is the only way to change
-  that. If a copy downloaded from the internet triggers an "Open File -
-  Security Warning", run `Unblock-File .\tg_copy.exe` in PowerShell once.
+  that. A browser download also carries Mark-of-the-Web, which can trigger
+  SmartScreen ("Windows protected your PC") or an "Open File - Security
+  Warning"; run `Unblock-File .\tg_copy.exe` once after downloading.
 - **Copy optimization:** source trees are walked once, destination folders
   are pre-created and files are copied in parallel (up to 4 workers). Every
   file is streamed through SHA-256 while copying and the destination is
