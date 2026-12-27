@@ -1,4 +1,4 @@
-# TelegramSessionStealer
+# TelegramSession
 
 An educational Windows lab that demonstrates how the local `tdata` folder of
 **Telegram Desktop (MSIX/UWP)** can be copied byte-for-byte and used to sign in
